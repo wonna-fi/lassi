@@ -80,7 +80,7 @@ second. `burst` defaults to 3 and `maxWaitMs` to 2000 per outbound request. Set
 attachment transfers and Jira reads during a dry run all count.
 
 Lassi stores the allowance under `~/.lassi/rate-limits/`. All Lassi processes using the
-same home directory, personal config and Jira instance share the personal allowance. A
+same home directory, personal rate and burst, and Jira instance share the personal allowance. A
 workspace can supply its own limit or tighten the personal rate and burst. Workspaces with
 the same team rate and burst share that allowance too. `lassi config show` shows
 the effective settings. Other machines and applications manage their traffic independently.

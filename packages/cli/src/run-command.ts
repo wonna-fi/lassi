@@ -82,8 +82,9 @@ export function attach<A extends unknown[], O extends object>(
     const opts = command.optsWithGlobals<O>();
     const args = actionArgs.slice(0, -2) as A;
     let ctx: Context | undefined;
+    const lifetime = new AbortController();
     try {
-      ctx = await buildContext(deps, opts as GlobalFlags);
+      ctx = await buildContext(deps, opts as GlobalFlags, lifetime.signal);
       if (spec.kind === 'write') assertWriteAllowed(ctx);
       const result = (await spec.run(ctx, args, opts)) ?? {};
       // Every byte on stdout passes the redactor too: a server may echo a token into an error.
@@ -115,6 +116,9 @@ export function attach<A extends unknown[], O extends object>(
       enrichError(failure, ctx);
       deps.stderr.write(toStderr(failure, ctx?.redact ?? ((s) => s)));
       session.exitCode = exitCodeFor(failure.code);
+    } finally {
+      // Promise.all can reject while a sibling is still waiting for a Jira request slot.
+      lifetime.abort();
     }
   });
 }

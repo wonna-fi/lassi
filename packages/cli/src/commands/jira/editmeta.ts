@@ -1,4 +1,4 @@
-import { displayPath, isLassiError } from '@wonna/lassi-core';
+import { displayPath, isLassiError, type LassiError } from '@wonna/lassi-core';
 import {
   usableEditmetaCache,
   type EditmetaCache,
@@ -133,18 +133,22 @@ export async function fetchEditmeta(
   ctx: Context,
   client: JiraClient,
   issueKey: string
-): Promise<JiraFieldMetaMap> {
+): Promise<{ fields: JiraFieldMetaMap; error?: LassiError }> {
   ctx.logger.warn(`fetching edit metadata for ${issueKey}; ${SLOW}`);
   const fields = await client.editmeta(issueKey);
-  if (Object.keys(fields).length === 0) return fields;
+  if (Object.keys(fields).length === 0) return { fields };
   const fetchedAt = ctx.deps.now().toISOString();
   try {
     const probe = await client.getIssue(issueKey, { fields: EDITMETA_PROBE_FIELDS, expand: [] });
     await store(ctx, client, probe, fields, fetchedAt);
   } catch (err) {
     // The answer the user asked for is already here; a failed lookup only costs the cache.
-    if (!isLassiError(err) || err.source === 'local') throw err;
+    if (!isLassiError(err)) throw err;
+    if (err.source === 'local') {
+      err.message = `Fetched edit metadata for ${issueKey}, but could not cache it. ${err.message}`;
+      return { fields, error: err };
+    }
     ctx.logger.warn(`could not cache edit metadata for ${issueKey}: ${err.message}`);
   }
-  return fields;
+  return { fields };
 }

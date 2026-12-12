@@ -84,7 +84,8 @@ export function registerAttach(issue: Command, deps: CliDeps, session: Session):
             path: dest ? displayPath(deps.cwd, dest) : '',
             size: a.size,
             mime: a.mimeType,
-            status: failure.code === 'conflict' ? 'preserved' : 'failed',
+            status:
+              failure.code === 'conflict' && failure.source !== 'local' ? 'preserved' : 'failed',
             reason: failure.message,
             error: toErrorJson(failure),
           });

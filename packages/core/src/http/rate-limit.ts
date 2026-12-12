@@ -50,6 +50,9 @@ async function readState(fs: LassiFs, path: string): Promise<z.infer<typeof stat
   }
 }
 
+// One millisecond adds exactly requestsPerMinute units. Keep the persisted balance in tokens.
+const UNITS_PER_TOKEN = 60_000;
+
 /** Refill all applicable buckets under one lock. A refusal spends no tokens in any bucket. */
 async function tryAdmit(opts: RateLimitOptions, checkCancelled: () => void): Promise<number> {
   const path = pathApi(opts.dir).join(opts.dir, 'state.json');
@@ -62,13 +65,14 @@ async function tryAdmit(opts: RateLimitOptions, checkCancelled: () => void): Pro
       const previous = state.buckets[key] ?? { tokens: burst, updatedMs: now };
       // If the wall clock moved backwards, resume refilling when it catches up.
       const updatedMs = Math.max(now, previous.updatedMs);
-      const refill = ((updatedMs - previous.updatedMs) * requestsPerMinute) / 60_000;
-      const available = Math.min(burst, previous.tokens + refill);
-      if (available < 1) {
-        const refillMs = Math.ceil(((1 - available) * 60_000) / requestsPerMinute);
+      const refill = (updatedMs - previous.updatedMs) * requestsPerMinute;
+      const balance = Math.round(previous.tokens * UNITS_PER_TOKEN);
+      const available = Math.min(burst * UNITS_PER_TOKEN, balance + refill);
+      if (available < UNITS_PER_TOKEN) {
+        const refillMs = Math.ceil((UNITS_PER_TOKEN - available) / requestsPerMinute);
         waitMs = Math.max(waitMs, updatedMs - now + refillMs);
       } else {
-        state.buckets[key] = { tokens: available - 1, updatedMs };
+        state.buckets[key] = { tokens: (available - UNITS_PER_TOKEN) / UNITS_PER_TOKEN, updatedMs };
       }
     }
     if (waitMs > 0) return now + waitMs;

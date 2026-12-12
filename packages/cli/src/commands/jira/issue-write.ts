@@ -540,8 +540,18 @@ export function registerIssueWrites(issue: Command, deps: CliDeps, session: Sess
           const sections = flags.filter((flag) => expansion[flag]).map((flag) => `--${flag}`);
           // Single-quoted paths use doubled apostrophes in PowerShell and a quoted apostrophe in sh.
           const apostrophe = deps.platform === 'win32' ? "''" : `'"'"'`;
-          const path = `'${opts.file.replaceAll("'", apostrophe)}'`;
-          const refresh = ['lassi jira issue get', key, ...sections, '--out', path].join(' ');
+          const quote = (path: string) => `'${path.replaceAll("'", apostrophe)}'`;
+          const config = ctx.loaded.files.global;
+          const selector = config ? ['--config', quote(config)] : [];
+          const refresh = [
+            'lassi',
+            ...selector,
+            'jira issue get',
+            key,
+            ...sections,
+            '--out',
+            quote(opts.file),
+          ].join(' ');
           err.hint = `The update succeeded. ${err.hint ? err.hint + '. ' : ''}Retry only the refresh with ${refresh}`;
           return {
             markdown: `updated ${key} (${changed.join(', ')})\n`,

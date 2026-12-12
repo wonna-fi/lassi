@@ -38,7 +38,8 @@ export function resolveJiraRateLimits(
   const buckets = [];
   if (personal && global) {
     buckets.push({
-      key: 'personal',
+      // Profiles with different policies must never refill one another's allowance.
+      key: `personal:${personal.requestsPerMinute}:${personal.burst}`,
       requestsPerMinute: personal.requestsPerMinute,
       burst: personal.burst,
     });
@@ -55,8 +56,8 @@ export function resolveJiraRateLimits(
   if (!personal || hasTeamRate) {
     buckets.push({
       key: `team:${requestsPerMinute}:${burst}`,
-      requestsPerMinute: effective.requestsPerMinute,
-      burst: effective.burst,
+      requestsPerMinute,
+      burst,
     });
   }
   return buckets;

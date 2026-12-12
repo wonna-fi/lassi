@@ -3,6 +3,7 @@ import { z } from 'zod';
 const url = z
   .string()
   .regex(/^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/, 'must be an http(s) URL')
+  .refine((value) => URL.canParse(value), 'must be a valid URL')
   .transform((u) => u.replace(/\/+$/, ''));
 
 const product = {

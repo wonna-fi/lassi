@@ -88,7 +88,11 @@ const ENV_URL: Record<Product, string> = {
   confluence: 'LASSI_CONFLUENCE_URL',
 };
 
-export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<Context> {
+export async function buildContext(
+  deps: CliDeps,
+  flags: GlobalFlags,
+  lifetime?: AbortSignal
+): Promise<Context> {
   const secrets = new Set<string>();
   const redact = (text: string): string => createRedactor(secrets)(text);
   const logger = createLogger({ level: logLevel(flags), write: deps.stderr.write, redact });
@@ -112,7 +116,7 @@ export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<C
   });
   for (const s of loaded.secrets) secrets.add(s);
 
-  const beforeJiraRequest = jiraRateLimiter(deps, loaded);
+  const beforeJiraRequest = jiraRateLimiter(deps, loaded, lifetime);
   const clients = new Map<Product, Promise<ProductClient>>();
   const build = async (name: Product): Promise<ProductClient> => {
     const section = loaded.config[name];

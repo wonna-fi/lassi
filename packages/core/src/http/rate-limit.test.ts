@@ -25,6 +25,19 @@ function setup(maxWaitMs = 0) {
 }
 
 describe('local rate limiting', () => {
+  it('admits a request exactly at the wait limit after fractional refills', async () => {
+    const t = setup(500);
+    const admit = createLocalRateLimiter({ ...t.opts, buckets: [{ ...bucket, burst: 3 }] });
+    await admit(request);
+    t.advance(50);
+    await admit(request);
+    t.advance(50);
+    await admit(request);
+    t.advance(400);
+    await admit(request);
+    expect(t.sleep.mock.calls).toEqual([[500]]);
+  });
+
   it('starts full, refills continuously up to the burst, and refuses without spending a token', async () => {
     const t = setup(250);
     await t.admit(request);
