@@ -392,6 +392,32 @@ describe('createHttpClient', () => {
     expect(fetch.unmatched).toHaveLength(1);
   });
 
+  it.each(['client', 'request'])(
+    'cancels a server Retry-After wait through the %s signal',
+    async (source) => {
+      const fetch = fakeFetch([
+        { path: '/jira/status', status: 429, headers: { 'Retry-After': '20' } },
+      ]);
+      const lifetime = new AbortController();
+      const request = new AbortController();
+      const waits: number[] = [];
+      const { c } = client(fetch, {
+        signal: lifetime.signal,
+        sleep: async (ms, signal) => {
+          waits.push(ms);
+          (source === 'client' ? lifetime : request).abort();
+          expect(signal?.aborted).toBe(true);
+        },
+      });
+      await expect(c.get('/status', { signal: request.signal })).rejects.toMatchObject({
+        code: 'timeout',
+        message: 'request cancelled',
+      });
+      expect(waits).toEqual([20000]);
+      expect(fetch.calls).toHaveLength(1);
+    }
+  );
+
   it('does not retry a caller cancellation', async () => {
     // The signal is already aborted, so each remaining attempt fails at once and only the backoff
     // sleeps take time — while re-invoking the token provider on the way. A deadline abort still

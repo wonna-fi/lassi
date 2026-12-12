@@ -1,13 +1,8 @@
 import { createHash } from 'node:crypto';
-import {
-  createLocalRateLimiter,
-  pathApi,
-  type LoadedConfig,
-  type RequestRef,
-} from '@wonna/lassi-core';
+import { createLocalRateLimiter, pathApi, type LoadedConfig } from '@wonna/lassi-core';
 import type { CliDeps } from './deps.js';
 
-export function jiraRateLimiter(deps: CliDeps, loaded: LoadedConfig, lifetime?: AbortSignal) {
+export function jiraRequestOptions(deps: CliDeps, loaded: LoadedConfig, lifetime?: AbortSignal) {
   const { url, rateLimit } = loaded.config.jira;
   const buckets = loaded.jiraRateLimitBuckets;
   if (!url || !rateLimit || !buckets) return undefined;
@@ -23,7 +18,5 @@ export function jiraRateLimiter(deps: CliDeps, loaded: LoadedConfig, lifetime?: 
     maxWaitMs: rateLimit.maxWaitMs,
     dir: pathApi(deps.homedir).join(deps.homedir, '.lassi', 'rate-limits', id),
   });
-  if (!lifetime) return admit;
-  return (request: RequestRef, signal?: AbortSignal) =>
-    admit(request, signal ? AbortSignal.any([lifetime, signal]) : lifetime);
+  return { beforeRequest: admit, signal: lifetime };
 }

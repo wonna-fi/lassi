@@ -8,7 +8,6 @@ import {
   resolveToken,
   type LassiConfig,
   type HttpClient,
-  type HttpClientOptions,
   type LoadedConfig,
   type Logger,
   type LogLevel,
@@ -17,7 +16,7 @@ import {
 } from '@wonna/lassi-core';
 import type { CliDeps } from './deps.js';
 import { isReadOnly } from './guard-write.js';
-import { jiraRateLimiter } from './jira-rate-limit.js';
+import { jiraRequestOptions } from './jira-rate-limit.js';
 
 export type OutputFormat = 'markdown' | 'json' | 'axi';
 
@@ -70,7 +69,7 @@ export interface Context {
   dryRun: boolean;
   readOnly: boolean;
   /** Shared with doctor's unauthenticated Jira status probe. */
-  beforeJiraRequest?: HttpClientOptions['beforeRequest'];
+  jiraRequests?: ReturnType<typeof jiraRequestOptions>;
   /** Lazily resolves the token and builds the HTTP client for a product (memoised). */
   product(name: Product): Promise<ProductClient>;
   /** Lazily resolves the API key and builds the HTTP client for `embeddings` (memoised). */
@@ -116,7 +115,7 @@ export async function buildContext(
   });
   for (const s of loaded.secrets) secrets.add(s);
 
-  const beforeJiraRequest = jiraRateLimiter(deps, loaded, lifetime);
+  const jiraRequests = jiraRequestOptions(deps, loaded, lifetime);
   const clients = new Map<Product, Promise<ProductClient>>();
   const build = async (name: Product): Promise<ProductClient> => {
     const section = loaded.config[name];
@@ -146,7 +145,7 @@ export async function buildContext(
       product: name,
       random: deps.random,
       sleep: deps.sleep,
-      beforeRequest: name === 'jira' ? beforeJiraRequest : undefined,
+      ...(name === 'jira' ? jiraRequests : undefined),
     });
     return { product: name, baseUrl: section.url, http, token };
   };
@@ -243,7 +242,7 @@ export async function buildContext(
     format: loaded.config.output.axi ? 'axi' : loaded.config.output.json ? 'json' : 'markdown',
     dryRun: flags.dryRun === true,
     readOnly: isReadOnly(deps.env),
-    beforeJiraRequest,
+    jiraRequests,
     product(name) {
       let pending = clients.get(name);
       if (!pending) {

@@ -60,5 +60,18 @@ export function resolveJiraRateLimits(
       burst,
     });
   }
+  // When one layer supplies the slower rate and the other the smaller burst, neither
+  // shared bucket alone enforces the policy shown by config show.
+  if (
+    !buckets.some(
+      (b) => b.requestsPerMinute === effective.requestsPerMinute && b.burst === effective.burst
+    )
+  ) {
+    buckets.push({
+      key: buckets.map((b) => b.key).join('/'),
+      requestsPerMinute: effective.requestsPerMinute,
+      burst: effective.burst,
+    });
+  }
   return buckets;
 }

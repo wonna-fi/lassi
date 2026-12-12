@@ -40,6 +40,47 @@ describe('Jira request allowance', () => {
     expect(p.fetch.calls).toHaveLength(3);
   });
 
+  it.each([
+    [config(60, 3, 0), config(120, 1, 0)],
+    [config(120, 1, 0), config(60, 3, 0)],
+  ])(
+    'enforces the slower rate together with the smaller burst (%s and %s)',
+    async (personal, team) => {
+      const p = makeTestProgram({
+        env: BOTH_PRODUCTS_ENV,
+        routes: [links],
+        files: { [home]: personal, [workspace]: team },
+      });
+      let ms = 0;
+      p.deps.now = () => new Date(ms);
+      expect(await p.run(read)).toBe(0);
+      ms = 500;
+      expect(await p.run(read)).toBe(1);
+      expect(lastJsonLine(p.stderr())).toMatchObject({ http: 429, retryAfterMs: 500 });
+      ms = 1000;
+      expect(await p.run(read)).toBe(0);
+      expect(p.fetch.calls).toHaveLength(2);
+    }
+  );
+
+  it('cancels a mention fetch already in flight when another lookup is refused', async () => {
+    const p = makeTestProgram({ env: BOTH_PRODUCTS_ENV, files: { [home]: one } });
+    const signals: AbortSignal[] = [];
+    p.deps.fetch = async (_url, init) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error('missing fetch signal');
+      signals.push(signal);
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    };
+    const args = ['jira', 'issue', 'comment', 'add', 'PROJ-1', '--body', '@user1 @user2'];
+    expect(await p.run(args)).toBe(1);
+    expect(lastJsonLine(p.stderr())).toMatchObject({ source: 'local', http: 429 });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
   it('cancels sibling mention lookups when one worker exhausts the allowance', async () => {
     const p = makeTestProgram({
       env: BOTH_PRODUCTS_ENV,
