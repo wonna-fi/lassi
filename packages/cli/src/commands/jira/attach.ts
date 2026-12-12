@@ -84,10 +84,15 @@ export function registerAttach(issue: Command, deps: CliDeps, session: Session):
             path: dest ? displayPath(deps.cwd, dest) : '',
             size: a.size,
             mime: a.mimeType,
-            status: failure.code === 'conflict' ? 'preserved' : 'failed',
+            status:
+              failure.code === 'conflict' && failure.source !== 'local' ? 'preserved' : 'failed',
             reason: failure.message,
             error: toErrorJson(failure),
           });
+          if (failure.source === 'local') {
+            firstError = failure;
+            break;
+          }
           continue;
         }
         if (result.status === 'skipped') {
@@ -133,6 +138,7 @@ export function registerAttach(issue: Command, deps: CliDeps, session: Session):
         unchanged: rows.filter((r) => r.status === 'unchanged').length,
         skipped: rows.filter((r) => r.status === 'skipped').length,
         failed: rows.filter((r) => r.error !== undefined).length,
+        ...(rows.length < selected.length ? { unattempted: selected.length - rows.length } : {}),
         complete: rows.every((r) => r.status === 'saved' || r.status === 'unchanged'),
         files: rows,
       };
@@ -142,20 +148,25 @@ export function registerAttach(issue: Command, deps: CliDeps, session: Session):
         axi: { data: summary },
         ...(firstError
           ? {
-              error: new LassiError(
-                firstError.code,
-                `${summary.failed} of ${selected.length} attachments failed; ${summary.saved} saved, ${summary.unchanged} unchanged`,
-                {
-                  ...(firstError.http === undefined ? {} : { http: firstError.http }),
-                  ...(firstError.request === undefined ? {} : { request: firstError.request }),
-                  ...(firstError.errors === undefined ? {} : { errors: firstError.errors }),
-                  errorMessages: rows.flatMap((r) =>
-                    r.error ? (r.error.errorMessages ?? [r.error.message]) : []
-                  ),
-                  hint: 'inspect files[].error and retry only failed attachments with --only, or use another --out directory for preserved files',
-                  context: { product: 'jira', issueKey: key },
-                }
-              ),
+              error:
+                firstError.source === 'local'
+                  ? firstError
+                  : new LassiError(
+                      firstError.code,
+                      `${summary.failed} of ${selected.length} attachments failed; ${summary.saved} saved, ${summary.unchanged} unchanged`,
+                      {
+                        ...(firstError.http === undefined ? {} : { http: firstError.http }),
+                        ...(firstError.request === undefined
+                          ? {}
+                          : { request: firstError.request }),
+                        ...(firstError.errors === undefined ? {} : { errors: firstError.errors }),
+                        errorMessages: rows.flatMap((r) =>
+                          r.error ? (r.error.errorMessages ?? [r.error.message]) : []
+                        ),
+                        hint: 'inspect files[].error and retry only failed attachments with --only, or use another --out directory for preserved files',
+                        context: { product: 'jira', issueKey: key },
+                      }
+                    ),
             }
           : {}),
       };

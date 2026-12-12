@@ -3,6 +3,7 @@ import { z } from 'zod';
 const url = z
   .string()
   .regex(/^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/, 'must be an http(s) URL')
+  .refine((value) => URL.canParse(value), 'must be a valid URL')
   .transform((u) => u.replace(/\/+$/, ''));
 
 const product = {
@@ -11,6 +12,14 @@ const product = {
   token: z.string().optional(),
   tokenFile: z.string().optional(),
 };
+
+export const jiraRateLimitSchema = z.strictObject({
+  requestsPerMinute: z.number().int().positive(),
+  burst: z.number().int().positive().default(3),
+  maxWaitMs: z.number().int().nonnegative().default(2_000),
+});
+
+export type JiraRateLimit = z.infer<typeof jiraRateLimitSchema>;
 
 const jiraFieldObject = z.strictObject({
   id: z.string(),
@@ -53,6 +62,7 @@ export const LassiConfigSchema = z.strictObject({
   jira: z
     .strictObject({
       ...product,
+      rateLimit: jiraRateLimitSchema.optional(),
       /** alias -> field id, or { id, editable, format, exclude } (workspace file). */
       fields: z.record(z.string(), jiraFieldEntry).default({}),
       headingSpacers: z.boolean().default(true),

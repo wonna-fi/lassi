@@ -314,8 +314,9 @@ export function registerIssue(issue: Command, deps: CliDeps, session: Session): 
     async run(ctx, [keyArg]) {
       const key = await resolveIssueKey(ctx, keyArg);
       const client = await jiraClient(ctx);
-      const fields = await fetchEditmeta(ctx, client, key);
+      const { fields, error } = await fetchEditmeta(ctx, client, key);
       return {
+        error,
         markdown: `# ${key} editmeta\n\n${renderFieldMetaTable(fields, aliasesOf(ctx))}`,
         data: { key, fields },
         axi: { data: { key, fields: flattenFieldMeta('-', fields, aliasesOf(ctx)) } },

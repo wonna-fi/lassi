@@ -456,14 +456,18 @@ export function createJiraClient(opts: JiraClientOptions): JiraClient {
       const unique = [...new Set(usernames)];
       const pending = unique.filter((u) => !userCache.has(u));
       let cursor = 0;
+      let failed = false;
       const worker = async (): Promise<void> => {
-        while (cursor < pending.length) {
+        while (!failed && cursor < pending.length) {
           const name = pending[cursor++] as string;
           try {
             userCache.set(name, await client.getUser(name));
           } catch (err) {
             if (isLassiError(err) && err.code === 'not_found') userCache.set(name, null);
-            else throw err;
+            else {
+              failed = true;
+              throw err;
+            }
           }
         }
       };

@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { DefaultAzureCredential } from '@azure/identity';
 import { nodeFs, type LassiFs } from '@wonna/lassi-core';
@@ -25,7 +26,7 @@ export interface CliDeps {
   stderr: { write(text: string): void };
   now: () => Date;
   random: () => number;
-  sleep: (ms: number) => Promise<void>;
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   buildInfo: BuildInfo;
   /** Repository root (holds `skills/` and `packages/`); resolved from this file's location. */
   repoRoot: string;
@@ -92,7 +93,7 @@ export function realDeps(): CliDeps {
     stderr: { write: (t) => void process.stderr.write(t) },
     now: () => new Date(),
     random: Math.random,
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    sleep: (ms, signal) => sleep(ms, undefined, { signal }),
     buildInfo,
     // A distribution keeps its skill assets beside package.json; a source checkout keeps them at the workspace root.
     repoRoot: resolve(

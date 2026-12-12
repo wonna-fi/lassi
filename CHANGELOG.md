@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.1.0-alpha.10
+
+### Added
+
+- Set `jira.rateLimit.requestsPerMinute` to share a local Jira request allowance across
+  Lassi processes. A workspace can opt in or tighten a personal limit. `burst` defaults to 3
+  and `maxWaitMs` to 2000 per request. If the wait would be longer, Lassi reports a local
+  429 with `retryAfterMs`. Check partial results before retrying a multi-step write.
+
+### Upgrading
+
+Requires Node.js 24 or newer. Run `npm install -g @wonna/lassi@alpha` to update.
+Rate limiting is off by default. Configure it in your personal or workspace `.lassi.json`.
+
 ## 0.1.0-alpha.9
 
 ### Added

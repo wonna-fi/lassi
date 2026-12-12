@@ -175,6 +175,23 @@ assert.equal(
   beforeWrite,
   'Read-only must block before any request'
 );
+// Separate installed CLI processes share the on-disk allowance. Every fetch here uses the fixture.
+const limitedConfig = join(temp, 'limited.json');
+jsonFile(limitedConfig, {
+  jira: {
+    url: 'https://jira.example.internal',
+    rateLimit: { requestsPerMinute: 1, burst: 1, maxWaitMs: 0 },
+  },
+});
+const limitedRead = ['--config', limitedConfig, 'jira', 'link', 'types'];
+cli(limitedRead);
+const afterFirstRead = readFileSync(requestLog, 'utf8');
+cli(limitedRead, {}, 1);
+assert.equal(
+  readFileSync(requestLog, 'utf8'),
+  afterFirstRead,
+  'Local rate limiting must block before fetch'
+);
 cli(['skills', 'install', '--only', 'jira']);
 const skillDir = join(home, '.agents/skills/jira');
 assert.match(readFileSync(join(skillDir, 'SKILL.md'), 'utf8'), /lassi jira/);
@@ -197,7 +214,7 @@ cli(['skills', 'install', '--only', 'jira'], {}, 5);
 assert.match(readFileSync(skill, 'utf8'), /Local customization/);
 assert.ok(readdirSync(home).includes('.lassi'), 'Shared storage belongs in the home directory');
 console.log(
-  `Installed package passed: issue/comments, attachments, export, index/query, incremental reuse, locks, read-only and skills. ${artifact.files.length} packed files.`
+  `Installed package passed: issue/comments, attachments, export, index/query, incremental reuse, locks, local rate limiting, read-only and skills. ${artifact.files.length} packed files.`
 );
 assert.equal(
   inspectArtifact(tarball).sha512,

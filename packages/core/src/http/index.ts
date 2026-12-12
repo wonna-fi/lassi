@@ -27,3 +27,4 @@ export {
   type RequestOptions,
 } from './client.js';
 export { saveStream, type SaveStreamOptions } from './save.js';
+export { createLocalRateLimiter } from './rate-limit.js';

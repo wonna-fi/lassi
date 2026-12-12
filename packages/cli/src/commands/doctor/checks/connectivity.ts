@@ -6,7 +6,6 @@ const HINTS: Readonly<Record<NetworkErrorKind, string>> = {
   tls: 'set NODE_EXTRA_CA_CERTS=/path/to/custom-ca.pem (or NODE_USE_SYSTEM_CA=1)',
   dns: 'check the URL and VPN',
   timeout: 'check VPN and proxy (NODE_USE_ENV_PROXY=1 when a proxy is required)',
-  // doctor passes no signal of its own, so this is unreachable here; the map stays total.
   aborted: 'the probe was cancelled before it finished',
   refused: 'check the URL and port',
   reset: 'check VPN and proxy',
@@ -24,9 +23,16 @@ export const connectivityCheck: Check = async (ctx, shared) => {
       out.push({ name, status: 'SKIP', detail: 'not configured' });
       continue;
     }
+    const options = product === 'jira' ? ctx.jiraRequests : undefined;
+    if (options) {
+      await options.beforeRequest(
+        { method: 'GET', url: new URL(url + '/status').pathname },
+        options.signal
+      );
+    }
     try {
       const res = await ctx.deps.fetch(`${url}/status`, {
-        signal: deadlineSignal(10_000),
+        signal: deadlineSignal(10_000, options?.signal),
         redirect: 'manual',
       });
       out.push({ name, status: 'PASS', detail: `reachable (HTTP ${res.status})` });

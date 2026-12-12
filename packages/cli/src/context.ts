@@ -16,6 +16,7 @@ import {
 } from '@wonna/lassi-core';
 import type { CliDeps } from './deps.js';
 import { isReadOnly } from './guard-write.js';
+import { jiraRequestOptions } from './jira-rate-limit.js';
 
 export type OutputFormat = 'markdown' | 'json' | 'axi';
 
@@ -67,6 +68,8 @@ export interface Context {
   format: OutputFormat;
   dryRun: boolean;
   readOnly: boolean;
+  /** Shared with doctor's unauthenticated Jira status probe. */
+  jiraRequests?: ReturnType<typeof jiraRequestOptions>;
   /** Lazily resolves the token and builds the HTTP client for a product (memoised). */
   product(name: Product): Promise<ProductClient>;
   /** Lazily resolves the API key and builds the HTTP client for `embeddings` (memoised). */
@@ -84,7 +87,11 @@ const ENV_URL: Record<Product, string> = {
   confluence: 'LASSI_CONFLUENCE_URL',
 };
 
-export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<Context> {
+export async function buildContext(
+  deps: CliDeps,
+  flags: GlobalFlags,
+  lifetime?: AbortSignal
+): Promise<Context> {
   const secrets = new Set<string>();
   const redact = (text: string): string => createRedactor(secrets)(text);
   const logger = createLogger({ level: logLevel(flags), write: deps.stderr.write, redact });
@@ -108,6 +115,7 @@ export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<C
   });
   for (const s of loaded.secrets) secrets.add(s);
 
+  const jiraRequests = jiraRequestOptions(deps, loaded, lifetime);
   const clients = new Map<Product, Promise<ProductClient>>();
   const build = async (name: Product): Promise<ProductClient> => {
     const section = loaded.config[name];
@@ -137,6 +145,7 @@ export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<C
       product: name,
       random: deps.random,
       sleep: deps.sleep,
+      ...(name === 'jira' ? jiraRequests : undefined),
     });
     return { product: name, baseUrl: section.url, http, token };
   };
@@ -233,6 +242,7 @@ export async function buildContext(deps: CliDeps, flags: GlobalFlags): Promise<C
     format: loaded.config.output.axi ? 'axi' : loaded.config.output.json ? 'json' : 'markdown',
     dryRun: flags.dryRun === true,
     readOnly: isReadOnly(deps.env),
+    jiraRequests,
     product(name) {
       let pending = clients.get(name);
       if (!pending) {

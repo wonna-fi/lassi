@@ -1,4 +1,11 @@
-import { LassiError, isLassiError, type HintContext, type Product } from '../errors/lassi-error.js';
+import { abortableSleep } from './sleep.js';
+import {
+  LassiError,
+  isLassiError,
+  type HintContext,
+  type Product,
+  type RequestRef,
+} from '../errors/lassi-error.js';
 import { classifyHttpFailure, fromNetworkError } from '../errors/classify.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 import {
@@ -26,6 +33,10 @@ export interface HttpClientOptions {
   /** `bearer` (Atlassian PATs, OpenAI-style keys) or `api-key` (Azure OpenAI). */
   authScheme?: 'bearer' | 'api-key';
   fetch?: typeof fetch;
+  /** Cancels all of this client's requests, including admission and retry waits. */
+  signal?: AbortSignal;
+  /** Admission runs for every outgoing request, before its deadline and outside transport retries. */
+  beforeRequest?: (request: RequestRef, signal?: AbortSignal) => Promise<void>;
   timeoutMs?: number;
   retry?: Partial<RetryPolicy>;
   logger?: Logger;
@@ -172,38 +183,6 @@ function tryParseJson(text: string): unknown {
   }
 }
 
-/**
- * The injected sleep, cut short when the caller's signal aborts. Backoff between attempts is the
- * one place a cancelled request would otherwise sit and wait for a deadline that no longer matters.
- */
-async function abortableSleep(
-  sleep: (ms: number, signal?: AbortSignal) => Promise<void>,
-  ms: number,
-  signal: AbortSignal | undefined
-): Promise<void> {
-  if (!signal) return sleep(ms);
-  if (signal.aborted) return;
-  // The signal reaches the sleep itself, so the default one can drop its timer. An injected sleep
-  // is free to ignore it, which is what the race below is for.
-  let onAbort: (() => void) | undefined;
-  try {
-    await Promise.race([
-      // A sleep that honours the signal may reject rather than resolve — `timers/promises` does.
-      // That is a finished backoff, not a failure: the caller's cancellation is turned into the
-      // client's own error by the check after this call, and a raw AbortError would escape it.
-      sleep(ms, signal).catch((err: unknown) => {
-        if (!isAbortError(err)) throw err;
-      }),
-      new Promise<void>((resolve) => {
-        onAbort = (): void => resolve();
-        signal.addEventListener('abort', onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onAbort) signal.removeEventListener('abort', onAbort);
-  }
-}
-
 export function createHttpClient(opts: HttpClientOptions): HttpClient {
   const fetchImpl = opts.fetch ?? globalThis.fetch;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
@@ -314,17 +293,37 @@ export function createHttpClient(opts: HttpClientOptions): HttpClient {
     const retryable = attempt.retryable && canRetry(attempt.method, attempt.options.idempotent);
     const maxAttempts = retryable ? policy.maxAttempts : 1;
     const requestTimeoutMs = Math.max(timeoutMs, attempt.options.minTimeoutMs ?? 0);
+    const caller = attempt.options.signal;
+    const signal =
+      opts.signal && caller ? AbortSignal.any([opts.signal, caller]) : (opts.signal ?? caller);
+    async function waitToRetry(ms: number): Promise<void> {
+      await abortableSleep(sleep, ms, signal);
+      if (signal?.aborted) {
+        const error = fromNetworkError(signal.reason, request, {
+          product: opts.product,
+          cancelled: true,
+        });
+        error.context = { ...baseContext, ...error.context };
+        throw error;
+      }
+    }
     let url = attempt.url;
     let redirects = 0;
     for (let n = 1; ; n++) {
       // Token acquisition (an `az` subprocess, at worst) is not the endpoint's time: it runs
       // before the clock starts, the trace line and the deadline signal.
       const token = await currentToken(baseContext);
+      if (opts.beforeRequest) {
+        await opts.beforeRequest(
+          { method: attempt.method, url: url.pathname + url.search },
+          signal
+        );
+      }
       const started = now();
       logger.debug(`-> ${attempt.method} ${displayPath} (attempt ${n}/${maxAttempts})`);
       // A download's body streams under the caller's signal once the headers are in; keeping the
       // deadline attached would abort every transfer that takes longer than one request may.
-      const deadline = createDeadline(requestTimeoutMs, attempt.options.signal);
+      const deadline = createDeadline(requestTimeoutMs, signal);
       let response: Response;
       let text: string | undefined;
       try {
@@ -344,8 +343,7 @@ export function createHttpClient(opts: HttpClientOptions): HttpClient {
         // The caller's own signal decides, not the error name: `AbortSignal.timeout(…)` is a
         // perfectly ordinary thing for a caller to pass and rejects as `TimeoutError` too, exactly
         // like the deadline this client sets, so the name alone cannot say whose clock ran out.
-        const cancelled =
-          attempt.options.signal?.aborted === true || (!isTimeoutError(err) && isAbortError(err));
+        const cancelled = signal?.aborted === true || (!isTimeoutError(err) && isAbortError(err));
         const timedOut = !cancelled && isTimeoutError(err);
         // A cancellation is not a failure worth retrying: the signal is already aborted, so every
         // remaining attempt fails the moment it starts and only the backoff sleeps take any time —
@@ -372,18 +370,7 @@ export function createHttpClient(opts: HttpClientOptions): HttpClient {
           `<- ${timedOut ? 'timeout' : cancelled ? 'cancelled' : 'network error'} ${attempt.method} ${displayPath} ${elapsed}ms${decision.retry ? `; retrying in ${decision.delayMs}ms` : ''}`
         );
         if (decision.retry) {
-          await abortableSleep(sleep, decision.delayMs, attempt.options.signal);
-          // The caller may have aborted while we waited. Starting another attempt would spend a
-          // token-provider call and a request on a signal that is already dead.
-          if (attempt.options.signal?.aborted === true) {
-            const error = fromNetworkError(err, request, {
-              timeoutMs: requestTimeoutMs,
-              product: opts.product,
-              cancelled: true,
-            });
-            error.context = { ...baseContext, ...error.context };
-            throw error;
-          }
+          await waitToRetry(decision.delayMs);
           continue;
         }
         const error = fromNetworkError(err, request, {
@@ -436,7 +423,7 @@ export function createHttpClient(opts: HttpClientOptions): HttpClient {
         `<- ${response.status} ${attempt.method} ${displayPath} ${elapsed}ms${decision.retry ? `; retrying in ${decision.delayMs}ms` : ''}`
       );
       if (decision.retry) {
-        await sleep(decision.delayMs);
+        await waitToRetry(decision.delayMs);
         continue;
       }
       const bodyText = text ?? '';

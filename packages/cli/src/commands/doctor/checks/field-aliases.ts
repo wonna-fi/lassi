@@ -8,7 +8,7 @@ import {
   type FieldConfigEntry,
 } from '@wonna/lassi-jira';
 import type { Check, CheckResult } from '../types.js';
-import { productState } from '../types.js';
+import { productState, rethrowLocalError } from '../types.js';
 
 interface FieldDef {
   id: string;
@@ -71,6 +71,7 @@ export const fieldAliasesCheck: Check = async (ctx, shared) => {
   try {
     fields = (await state.client.http.get<FieldDef[]>('/rest/api/2/field')) ?? [];
   } catch (err) {
+    rethrowLocalError(err);
     return [
       ...out,
       { name, status: 'WARN', detail: `could not list fields: ${(err as Error).message}` },

@@ -38,6 +38,8 @@ export interface HintContext {
 
 export interface LassiErrorInit {
   http?: number;
+  source?: 'local';
+  retryAfterMs?: number;
   /** Jira's per-field error map, verbatim (keys are raw field ids). */
   errors?: Record<string, string>;
   /** Jira's `errorMessages`, or Confluence's flattened `data.errors`, verbatim. */
@@ -55,6 +57,8 @@ export interface LassiErrorInit {
 export class LassiError extends Error {
   readonly code: LassiErrorCode;
   readonly http: number | undefined;
+  readonly source: 'local' | undefined;
+  readonly retryAfterMs: number | undefined;
   readonly errors: Record<string, string> | undefined;
   readonly errorMessages: string[] | undefined;
   readonly request: RequestRef | undefined;
@@ -67,6 +71,8 @@ export class LassiError extends Error {
     this.name = 'LassiError';
     this.code = code;
     this.http = init.http;
+    this.source = init.source;
+    this.retryAfterMs = init.retryAfterMs;
     this.errors = init.errors;
     this.errorMessages = init.errorMessages;
     this.request = init.request;

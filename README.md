@@ -60,6 +60,41 @@ lassi config show --json
 lassi doctor
 ```
 
+### Local Jira rate limiting
+
+To pace requests to Jira Data Center, set `jira.rateLimit` in your personal or workspace
+`.lassi.json`. Lassi applies the limit only when you configure a positive integer
+`requestsPerMinute`.
+
+```json
+{
+  "jira": {
+    "rateLimit": { "requestsPerMinute": 60, "burst": 3, "maxWaitMs": 2000 }
+  }
+}
+```
+
+This allows three requests immediately after an idle period, then replenishes one slot per
+second. `burst` defaults to 3 and `maxWaitMs` to 2000 per outbound request. Set
+`maxWaitMs` to 0 for immediate feedback when the allowance runs out. Pagination, retries,
+attachment transfers and Jira reads during a dry run all count.
+
+Lassi stores the allowance under `~/.lassi/rate-limits/`. All Lassi processes using the
+same home directory, personal rate and burst, and Jira instance share the personal allowance. A
+workspace can supply its own limit or tighten the personal rate and burst. Workspaces with
+the same team rate and burst share that allowance too. `lassi config show` shows
+the effective settings. Other machines and applications manage their traffic independently.
+
+When a slot would take longer than the configured wait, Lassi exits with status 1 and
+writes a human-readable message and a JSON error to stderr. A refused GET can look like this.
+
+```json
+{"code":"http","http":429,"message":"Lassi's local rate limit was reached. Retry in 1000 ms.","source":"local","retryAfterMs":1000,"request":{"method":"GET","url":"/rest/api/2/myself"}}
+```
+
+Agents can wait `retryAfterMs` before trying again. For a multi-step write, check the
+reported partial result and retry only unfinished work.
+
 ### Jira heading spacing
 
 Jira Markdown writes add a standalone `&nbsp;` paragraph before headings that follow content,

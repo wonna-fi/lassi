@@ -5,6 +5,8 @@ import type { LassiErrorCode } from './codes.js';
 export interface ErrorJson {
   code: LassiErrorCode;
   http?: number;
+  source?: 'local';
+  retryAfterMs?: number;
   message: string;
   errors?: Record<string, string>;
   errorsByAlias?: Record<string, string>;
@@ -21,6 +23,8 @@ export function toErrorJson(err: LassiError): ErrorJson {
     out.http = err.http;
     out.message = err.message;
   }
+  if (err.source !== undefined) out.source = err.source;
+  if (err.retryAfterMs !== undefined) out.retryAfterMs = err.retryAfterMs;
   if (err.errors !== undefined) out.errors = err.errors;
   if (err.errorsByAlias !== undefined) out.errorsByAlias = err.errorsByAlias;
   if (err.errorMessages !== undefined) out.errorMessages = err.errorMessages;
@@ -49,6 +53,7 @@ function oneLine(text: string): string {
 export function humanLine(err: LassiError): string {
   const product = productName(err);
   const message = oneLine(err.message);
+  if (err.source === 'local') return `error: ${message}`;
   if (err.http !== undefined && product !== undefined) {
     return `error: ${product} rejected the request (${err.http}): ${message}`;
   }

@@ -160,6 +160,11 @@ export function registerIssueExport(issue: Command, deps: CliDeps, session: Sess
               manifest.lastRun.failed[fetched.key] = ctx.redact(
                 err instanceof Error ? err.message : String(err)
               );
+              if (isLassiError(err) && err.source === 'local') {
+                finishExport(manifest, stats, deps.now().toISOString());
+                await writeExportManifest(deps.fs, dir, manifest);
+                throw err;
+              }
               if (isLassiError(err) && err.code === 'conflict') {
                 conflicts.set(fetched.key, err.message);
                 continue;
