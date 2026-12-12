@@ -143,7 +143,7 @@ export async function fetchEditmeta(
     await store(ctx, client, probe, fields, fetchedAt);
   } catch (err) {
     // The answer the user asked for is already here; a failed lookup only costs the cache.
-    if (!isLassiError(err)) throw err;
+    if (!isLassiError(err) || err.source === 'local') throw err;
     ctx.logger.warn(`could not cache edit metadata for ${issueKey}: ${err.message}`);
   }
   return fields;

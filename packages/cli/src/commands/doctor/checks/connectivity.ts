@@ -24,6 +24,9 @@ export const connectivityCheck: Check = async (ctx, shared) => {
       out.push({ name, status: 'SKIP', detail: 'not configured' });
       continue;
     }
+    if (product === 'jira' && ctx.beforeJiraRequest) {
+      await ctx.beforeJiraRequest({ method: 'GET', url: new URL(url + '/status').pathname });
+    }
     try {
       const res = await ctx.deps.fetch(`${url}/status`, {
         signal: deadlineSignal(10_000),

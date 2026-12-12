@@ -1,4 +1,11 @@
-import { LassiError, isLassiError, type HintContext, type Product } from '../errors/lassi-error.js';
+import { abortableSleep } from './sleep.js';
+import {
+  LassiError,
+  isLassiError,
+  type HintContext,
+  type Product,
+  type RequestRef,
+} from '../errors/lassi-error.js';
 import { classifyHttpFailure, fromNetworkError } from '../errors/classify.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 import {
@@ -26,6 +33,8 @@ export interface HttpClientOptions {
   /** `bearer` (Atlassian PATs, OpenAI-style keys) or `api-key` (Azure OpenAI). */
   authScheme?: 'bearer' | 'api-key';
   fetch?: typeof fetch;
+  /** Admission runs for every outgoing request, before its deadline and outside transport retries. */
+  beforeRequest?: (request: RequestRef, signal?: AbortSignal) => Promise<void>;
   timeoutMs?: number;
   retry?: Partial<RetryPolicy>;
   logger?: Logger;
@@ -172,38 +181,6 @@ function tryParseJson(text: string): unknown {
   }
 }
 
-/**
- * The injected sleep, cut short when the caller's signal aborts. Backoff between attempts is the
- * one place a cancelled request would otherwise sit and wait for a deadline that no longer matters.
- */
-async function abortableSleep(
-  sleep: (ms: number, signal?: AbortSignal) => Promise<void>,
-  ms: number,
-  signal: AbortSignal | undefined
-): Promise<void> {
-  if (!signal) return sleep(ms);
-  if (signal.aborted) return;
-  // The signal reaches the sleep itself, so the default one can drop its timer. An injected sleep
-  // is free to ignore it, which is what the race below is for.
-  let onAbort: (() => void) | undefined;
-  try {
-    await Promise.race([
-      // A sleep that honours the signal may reject rather than resolve — `timers/promises` does.
-      // That is a finished backoff, not a failure: the caller's cancellation is turned into the
-      // client's own error by the check after this call, and a raw AbortError would escape it.
-      sleep(ms, signal).catch((err: unknown) => {
-        if (!isAbortError(err)) throw err;
-      }),
-      new Promise<void>((resolve) => {
-        onAbort = (): void => resolve();
-        signal.addEventListener('abort', onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onAbort) signal.removeEventListener('abort', onAbort);
-  }
-}
-
 export function createHttpClient(opts: HttpClientOptions): HttpClient {
   const fetchImpl = opts.fetch ?? globalThis.fetch;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
@@ -320,6 +297,12 @@ export function createHttpClient(opts: HttpClientOptions): HttpClient {
       // Token acquisition (an `az` subprocess, at worst) is not the endpoint's time: it runs
       // before the clock starts, the trace line and the deadline signal.
       const token = await currentToken(baseContext);
+      if (opts.beforeRequest) {
+        await opts.beforeRequest(
+          { method: attempt.method, url: url.pathname + url.search },
+          attempt.options.signal
+        );
+      }
       const started = now();
       logger.debug(`-> ${attempt.method} ${displayPath} (attempt ${n}/${maxAttempts})`);
       // A download's body streams under the caller's signal once the headers are in; keeping the

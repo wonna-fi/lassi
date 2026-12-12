@@ -2,7 +2,7 @@ import { createConfluenceClient } from '@wonna/lassi-confluence';
 import { isLassiError } from '@wonna/lassi-core';
 import { majorOf, API_TARGETS } from '../baseline.js';
 import type { Check, CheckResult } from '../types.js';
-import { label, productState, PRODUCTS } from '../types.js';
+import { label, productState, PRODUCTS, rethrowLocalError } from '../types.js';
 
 interface JiraServerInfo {
   version?: string;
@@ -43,6 +43,7 @@ export const versionsCheck: Check = async (ctx, shared) => {
             : `${info.version}${info.source === 'manifest' ? ' (via applinks manifest)' : ''}`;
       }
     } catch (err) {
+      rethrowLocalError(err);
       out.push({
         name,
         status: 'WARN',

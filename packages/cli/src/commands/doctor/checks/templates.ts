@@ -1,6 +1,6 @@
 import { createJiraClient, fieldAliases, fieldIdFor } from '@wonna/lassi-jira';
 import type { Check, CheckResult } from '../types.js';
-import { productState } from '../types.js';
+import { productState, rethrowLocalError } from '../types.js';
 
 /** Every `jira.templates` entry: its file exists, its fields resolve, its type is in its project. */
 export const templatesCheck: Check = async (ctx, shared) => {
@@ -21,7 +21,10 @@ export const templatesCheck: Check = async (ctx, shared) => {
         ? client
             .issueTypes(project)
             .then((list) => list.issueTypes.map((t) => t.name))
-            .catch(() => undefined)
+            .catch((err: unknown) => {
+              rethrowLocalError(err);
+              return undefined;
+            })
         : Promise.resolve(undefined);
       typesByProject.set(project, pending);
     }

@@ -1,6 +1,6 @@
 import { isLassiError } from '@wonna/lassi-core';
 import type { Check, CheckResult } from '../types.js';
-import { label, productState, PRODUCTS } from '../types.js';
+import { label, productState, PRODUCTS, rethrowLocalError } from '../types.js';
 
 const ENDPOINT = { jira: '/rest/api/2/myself', confluence: '/rest/api/user/current' } as const;
 
@@ -42,6 +42,7 @@ export const credentialsCheck: Check = async (ctx, shared) => {
       const who = me?.name ?? me?.username ?? me?.displayName ?? 'unknown user';
       out.push({ name, status: 'PASS', detail: `authenticated as ${who}` });
     } catch (err) {
+      rethrowLocalError(err);
       const message = isLassiError(err) ? err.message : String(err);
       const hint =
         isLassiError(err) && err.code === 'auth'

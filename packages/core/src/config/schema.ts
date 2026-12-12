@@ -12,6 +12,14 @@ const product = {
   tokenFile: z.string().optional(),
 };
 
+export const jiraRateLimitSchema = z.strictObject({
+  requestsPerMinute: z.number().int().positive(),
+  burst: z.number().int().positive().default(3),
+  maxWaitMs: z.number().int().nonnegative().default(2_000),
+});
+
+export type JiraRateLimit = z.infer<typeof jiraRateLimitSchema>;
+
 const jiraFieldObject = z.strictObject({
   id: z.string(),
   /** Custom fields are read-only unless this is true; other fields are writable unless false. */
@@ -53,6 +61,7 @@ export const LassiConfigSchema = z.strictObject({
   jira: z
     .strictObject({
       ...product,
+      rateLimit: jiraRateLimitSchema.optional(),
       /** alias -> field id, or { id, editable, format, exclude } (workspace file). */
       fields: z.record(z.string(), jiraFieldEntry).default({}),
       headingSpacers: z.boolean().default(true),

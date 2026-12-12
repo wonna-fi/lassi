@@ -526,11 +526,29 @@ export function registerIssueWrites(issue: Command, deps: CliDeps, session: Sess
       if (opts.file && !opts.keep) {
         // the file is re-fetched and rewritten, keeping the sections it carried.
         const expansion = expansionFromSections(cache?.sections ?? '');
-        const fresh = await loadIssueComments(
-          client,
-          await client.getIssue(key),
-          expansion.comments ? 'all' : undefined
-        );
+        let fresh: JiraIssue;
+        try {
+          fresh = await loadIssueComments(
+            client,
+            await client.getIssue(key),
+            expansion.comments ? 'all' : undefined
+          );
+        } catch (err) {
+          if (!isLassiError(err) || err.source !== 'local') throw err;
+          err.message = `Jira updated ${key}, but Lassi could not refresh ${opts.file}. ${err.message}`;
+          const flags = ['comments', 'attachments', 'links'] as const;
+          const sections = flags.filter((flag) => expansion[flag]).map((flag) => `--${flag}`);
+          // Single-quoted paths use doubled apostrophes in PowerShell and a quoted apostrophe in sh.
+          const apostrophe = deps.platform === 'win32' ? "''" : `'"'"'`;
+          const path = `'${opts.file.replaceAll("'", apostrophe)}'`;
+          const refresh = ['lassi jira issue get', key, ...sections, '--out', path].join(' ');
+          err.hint = `The update succeeded. ${err.hint ? err.hint + '. ' : ''}Retry only the refresh with ${refresh}`;
+          return {
+            markdown: `updated ${key} (${changed.join(', ')})\n`,
+            data: { key, changed, fields },
+            error: err,
+          };
+        }
         const doc = buildIssueDocument(ctx, client, fresh, {
           comments: expansion.comments ? 'all' : undefined,
           attachments: expansion.attachments,

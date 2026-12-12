@@ -661,6 +661,32 @@ describe('lassi jira issue update', () => {
     expect(await t.fs.readFile(path)).toContain('summary: Login page throws 500 on empty password');
   });
 
+  it('reports the successful PUT when the local limit blocks the working file refresh', async () => {
+    const t = program();
+    const file = "team's work.md";
+    expect(await t.run(['jira', 'issue', 'get', 'PROJ-123', '--comments', '--out', file])).toBe(0);
+    await t.fs.writeFile(
+      '/home/u/.lassi.json',
+      JSON.stringify({
+        jira: { rateLimit: { requestsPerMinute: 60, burst: 1, maxWaitMs: 0 } },
+      })
+    );
+    const path = '/home/u/proj/' + file;
+    const edited = (await t.fs.readFile(path)).replace(ISSUE.fields.summary, 'New summary');
+    await t.fs.writeFile(path, edited);
+    expect(await t.run(['jira', 'issue', 'update', 'PROJ-123', '--file', file])).toBe(1);
+    expect(writes(t).map((c) => c.method)).toEqual(['PUT']);
+    expect(t.stdout()).toContain('updated PROJ-123 (summary)');
+    expect(lastJsonLine(t.stderr())).toMatchObject({
+      http: 429,
+      source: 'local',
+      retryAfterMs: 1000,
+      request: { method: 'GET' },
+      hint: `The update succeeded. Retry only the refresh with lassi jira issue get PROJ-123 --comments --out 'team'"'"'s work.md'`,
+    });
+    expect(await t.fs.readFile(path)).toBe(edited);
+  });
+
   it('fails and keeps the edited file when a proxy answers the PUT with a 200 page', async () => {
     const t = program({
       routes: [

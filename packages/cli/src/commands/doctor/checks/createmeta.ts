@@ -1,6 +1,6 @@
 import { createJiraClient } from '@wonna/lassi-jira';
 import type { Check } from '../types.js';
-import { productState } from '../types.js';
+import { productState, rethrowLocalError } from '../types.js';
 
 /**
  * which createmeta shape the installed Jira serves (needs a project to probe).
@@ -28,6 +28,7 @@ export const createmetaCheck: Check = async (ctx, shared) => {
       },
     ];
   } catch (err) {
+    rethrowLocalError(err);
     return [
       {
         name,

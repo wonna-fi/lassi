@@ -1,6 +1,7 @@
 export {
   LassiConfigSchema,
   type JiraFieldEntry,
+  type JiraRateLimit,
   type LassiConfig,
   type IssueTemplate,
   type ProductConfig,

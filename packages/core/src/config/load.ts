@@ -5,7 +5,8 @@ import { envLayers } from './env.js';
 import { parseJsonc } from './jsonc.js';
 import { flatten, mergeLayers, unflatten, type Layer, type SourceInfo } from './layers.js';
 import { expandHome, findWorkspaceConfig, WORKSPACE_CONFIG_NAME } from './paths.js';
-import { LassiConfigSchema, type LassiConfig } from './schema.js';
+import { LassiConfigSchema, type JiraRateLimit, type LassiConfig } from './schema.js';
+import { resolveJiraRateLimits } from './rate-limit.js';
 
 export interface ConfigFs {
   readFile(path: string): Promise<string>;
@@ -54,6 +55,10 @@ export interface LoadConfigOptions {
 
 export interface LoadedConfig {
   config: LassiConfig;
+  /** Each admitted Jira request spends one token from every applicable budget. */
+  jiraRateLimitBuckets?: Array<
+    Pick<JiraRateLimit, 'burst' | 'requestsPerMinute'> & { key: string }
+  >;
   /** Local working-file and cache root. */
   workspaceStateDir: string;
   /** Per dotted leaf (including `jira.fields.<alias>`), which layer supplied the value. */
@@ -110,6 +115,7 @@ const WORKSPACE_ALLOWED: readonly string[] = [
   'jira.defaultProject',
   'jira.branchPattern',
   'jira.templates.',
+  'jira.rateLimit.',
   'confluence.defaultSpace',
   'confluence.downloadUrlSuffix',
   'output.',
@@ -214,6 +220,11 @@ export async function loadConfig(opts: LoadConfigOptions): Promise<LoadedConfig>
     );
   }
   const config = parsed.data;
+  const rateLimitBuckets = resolveJiraRateLimits(
+    config.jira.rateLimit,
+    global?.layer,
+    merged.sources
+  );
   const cwdApi = pathApi(opts.cwd);
   const workspaceStateDir = cwdApi.join(opts.cwd, '.lassi');
   for (const key of ['exportDir', 'indexDir'] as const) {
@@ -365,6 +376,7 @@ export async function loadConfig(opts: LoadConfigOptions): Promise<LoadedConfig>
   );
 
   const out: LoadedConfig = { config, workspaceStateDir, sources, files, secrets };
+  if (rateLimitBuckets) out.jiraRateLimitBuckets = rateLimitBuckets;
   if (rawWorkspace !== undefined) out.rawWorkspace = rawWorkspace;
   return out;
 }

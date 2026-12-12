@@ -1,5 +1,10 @@
-import type { LassiError, Product } from '@wonna/lassi-core';
+import { isLassiError, type LassiError, type Product } from '@wonna/lassi-core';
 import type { Context, ProductClient } from '../../context.js';
+
+/** A local admission failure belongs to the CLI error contract, even during a diagnostic. */
+export function rethrowLocalError(err: unknown): void {
+  if (isLassiError(err) && err.source === 'local') throw err;
+}
 
 export type CheckStatus = 'PASS' | 'WARN' | 'FAIL' | 'SKIP';
 
